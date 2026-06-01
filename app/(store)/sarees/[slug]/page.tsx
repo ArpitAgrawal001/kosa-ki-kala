@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { getPublishedProductBySlug } from "@/server/queries/product.queries";
 import { ProductGallery } from "@/components/store/product-gallery";
+import { AddToCartButton } from "@/components/store/add-to-cart-button";
 
 type ProductPageProps = {
   params: Promise<{
@@ -42,7 +43,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     notFound();
   }
 
-  /* const image = product.images[0]; */
+  const primaryImage = product.images[0];
 
   return (
     <main className="bg-background">
@@ -80,9 +81,14 @@ export default async function ProductPage({ params }: ProductPageProps) {
           </FadeIn>
           <FadeIn delay={0.24}>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <a className={buttonVariants({ size: "lg" })} href="/cart">
-                Add to Cart
-              </a>
+              <AddToCartButton
+                imageUrl={primaryImage?.url}
+                name={product.name}
+                price={product.price}
+                productId={product.id}
+                slug={product.slug}
+                stockQuantity={product.stockQuantity}
+              />
               <a
                 className={buttonVariants({ size: "lg", variant: "outline" })}
                 href="/checkout"

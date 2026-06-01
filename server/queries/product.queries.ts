@@ -110,3 +110,20 @@ export async function getAdminProductSummary() {
     featuredProducts,
   };
 }
+
+export async function getProductsByIds(ids: string[]) {
+  return prisma.product.findMany({
+    where: {
+      id: {
+        in: ids,
+      },
+    },
+    include: {
+      images: {
+        orderBy: {
+          sortOrder: "asc",
+        },
+      },
+    },
+  });
+}
