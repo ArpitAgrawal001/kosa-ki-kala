@@ -1,7 +1,14 @@
+"use client";
+
+import { useCallback, useState } from "react";
 import type { Category, Product, ProductImage } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  ImageUploader,
+  type UploadedImage,
+} from "@/components/admin/image-uploader";
 
 type ProductWithImages = Product & {
   images: ProductImage[];
@@ -15,10 +22,7 @@ type ProductFormProps = {
 };
 
 function rupees(amountInPaise?: number | null) {
-  if (!amountInPaise) {
-    return "";
-  }
-
+  if (!amountInPaise) return "";
   return String(amountInPaise / 100);
 }
 
@@ -28,10 +32,27 @@ export function ProductForm({
   product,
   submitLabel,
 }: ProductFormProps) {
-  const primaryImage = product?.images[0];
+  const initialImages: UploadedImage[] = (product?.images ?? [])
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((img) => ({
+      url: img.url,
+      publicId: img.publicId,
+      altText: img.altText ?? "",
+      sortOrder: img.sortOrder,
+    }));
+
+  const [images, setImages] = useState<UploadedImage[]>(initialImages);
+  const handleImagesChange = useCallback((updated: UploadedImage[]) => {
+    setImages(updated);
+  }, []);
+
+  async function handleSubmit(formData: FormData) {
+    formData.append("imagesJson", JSON.stringify(images));
+    await action(formData);
+  }
 
   return (
-    <form action={action} className="space-y-6">
+    <form action={handleSubmit} className="space-y-6">
       <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-heading text-3xl text-foreground">Basic details</h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -108,7 +129,9 @@ export function ProductForm({
       </section>
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-heading text-3xl text-foreground">Price and stock</h2>
+        <h2 className="font-heading text-3xl text-foreground">
+          Price and stock
+        </h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="price">
@@ -160,7 +183,11 @@ export function ProductForm({
       <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-heading text-3xl text-foreground">Details</h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Input defaultValue={product?.sku ?? ""} name="sku" placeholder="SKU" />
+          <Input
+            defaultValue={product?.sku ?? ""}
+            name="sku"
+            placeholder="SKU"
+          />
           <Input
             defaultValue={product?.color ?? ""}
             name="color"
@@ -191,36 +218,23 @@ export function ProductForm({
       </section>
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-heading text-3xl text-foreground">Image</h2>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="imageUrl">
-              Image URL
-            </label>
-            <Input
-              defaultValue={primaryImage?.url ?? ""}
-              id="imageUrl"
-              name="imageUrl"
-              placeholder="Cloudinary image URL"
-              type="url"
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="imageAltText">
-              Image description
-            </label>
-            <Input
-              defaultValue={primaryImage?.altText ?? ""}
-              id="imageAltText"
-              name="imageAltText"
-              placeholder="Maroon Kosa silk saree"
-            />
-          </div>
+        <h2 className="font-heading text-3xl text-foreground">Images</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Upload multiple images. Drag to reorder — the first image is the
+          primary photo.
+        </p>
+        <div className="mt-5">
+          <ImageUploader
+            initialImages={initialImages}
+            onChange={handleImagesChange}
+          />
         </div>
       </section>
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-heading text-3xl text-foreground">Website settings</h2>
+        <h2 className="font-heading text-3xl text-foreground">
+          Website settings
+        </h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label className="flex items-center gap-3 rounded-md border border-border bg-background px-3 py-3 text-sm">
             <input
@@ -250,7 +264,9 @@ export function ProductForm({
       </section>
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-heading text-3xl text-foreground">Search preview</h2>
+        <h2 className="font-heading text-3xl text-foreground">
+          Search preview
+        </h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <Input
             defaultValue={product?.seoTitle ?? ""}

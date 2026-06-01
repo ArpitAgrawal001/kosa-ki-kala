@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
-export function getFeaturedProducts() {
+export async function getFeaturedProducts() {
   return prisma.product.findMany({
     where: {
       isFeatured: true,
@@ -21,7 +21,7 @@ export function getFeaturedProducts() {
   });
 }
 
-export function getPublishedProducts() {
+export async function getPublishedProducts() {
   return prisma.product.findMany({
     where: {
       isPublished: true,
@@ -45,7 +45,7 @@ export function getPublishedProducts() {
   });
 }
 
-export function getPublishedProductBySlug(slug: string) {
+export async function getPublishedProductBySlug(slug: string) {
   return prisma.product.findFirst({
     where: {
       slug,
@@ -62,7 +62,7 @@ export function getPublishedProductBySlug(slug: string) {
   });
 }
 
-export function getAdminProducts() {
+export async function getAdminProducts() {
   return prisma.product.findMany({
     include: {
       category: true,
@@ -79,7 +79,7 @@ export function getAdminProducts() {
   });
 }
 
-export function getAdminProductById(id: string) {
+export async function getAdminProductById(id: string) {
   return prisma.product.findUnique({
     where: {
       id,

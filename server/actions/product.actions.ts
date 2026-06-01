@@ -7,17 +7,25 @@ import { slugify } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { productSchema } from "@/schemas/product.schema";
+import type { UploadedImage } from "@/components/admin/image-uploader";
 
 function optionalString(value?: string) {
   return value?.trim() || null;
 }
 
 function toPaise(value?: number) {
-  if (!value || value <= 0) {
-    return null;
-  }
-
+  if (!value || value <= 0) return null;
   return Math.round(value * 100);
+}
+
+function parseImages(formData: FormData): UploadedImage[] {
+  try {
+    const raw = formData.get("imagesJson");
+    if (!raw || typeof raw !== "string") return [];
+    return JSON.parse(raw) as UploadedImage[];
+  } catch {
+    return [];
+  }
 }
 
 function parseProductForm(formData: FormData) {
@@ -40,55 +48,49 @@ function parseProductForm(formData: FormData) {
     seoTitle: formData.get("seoTitle"),
     seoDescription: formData.get("seoDescription"),
     categoryId: formData.get("categoryId") || undefined,
-    imageUrl: formData.get("imageUrl"),
-    imageAltText: formData.get("imageAltText"),
   });
 
   const slug = slugify(parsed.slug || parsed.name);
 
   return {
-    data: {
-      name: parsed.name.trim(),
-      slug,
-      description: parsed.description.trim(),
-      shortDescription: optionalString(parsed.shortDescription),
-      price: Math.round(parsed.price * 100),
-      compareAtPrice: toPaise(parsed.compareAtPrice),
-      stockQuantity: parsed.stockQuantity,
-      sku: optionalString(parsed.sku),
-      color: optionalString(parsed.color),
-      fabric: optionalString(parsed.fabric),
-      occasion: optionalString(parsed.occasion),
-      blouseIncluded: parsed.blouseIncluded,
-      careInstructions: optionalString(parsed.careInstructions),
-      isFeatured: parsed.isFeatured,
-      isPublished: parsed.isPublished,
-      seoTitle: optionalString(parsed.seoTitle),
-      seoDescription: optionalString(parsed.seoDescription),
-      categoryId: optionalString(parsed.categoryId) || undefined,
-    },
-    image: {
-      url: parsed.imageUrl?.trim() || "",
-      altText: optionalString(parsed.imageAltText),
-    },
+    name: parsed.name.trim(),
+    slug,
+    description: parsed.description.trim(),
+    shortDescription: optionalString(parsed.shortDescription),
+    price: Math.round(parsed.price * 100),
+    compareAtPrice: toPaise(parsed.compareAtPrice),
+    stockQuantity: parsed.stockQuantity,
+    sku: optionalString(parsed.sku),
+    color: optionalString(parsed.color),
+    fabric: optionalString(parsed.fabric),
+    occasion: optionalString(parsed.occasion),
+    blouseIncluded: parsed.blouseIncluded,
+    careInstructions: optionalString(parsed.careInstructions),
+    isFeatured: parsed.isFeatured,
+    isPublished: parsed.isPublished,
+    seoTitle: optionalString(parsed.seoTitle),
+    seoDescription: optionalString(parsed.seoDescription),
+    categoryId: optionalString(parsed.categoryId) || undefined,
   };
 }
 
 export async function createProductAction(formData: FormData) {
   await requireAdmin();
 
-  const product = parseProductForm(formData);
+  const data = parseProductForm(formData);
+  const images = parseImages(formData);
 
   const createdProduct = await prisma.product.create({
     data: {
-      ...product.data,
-      images: product.image.url
+      ...data,
+      images: images.length > 0
         ? {
-            create: {
-              url: product.image.url,
-              publicId: product.image.url,
-              altText: product.image.altText,
-            },
+            create: images.map((img) => ({
+              url: img.url,
+              publicId: img.publicId,
+              altText: img.altText || null,
+              sortOrder: img.sortOrder,
+            })),
           }
         : undefined,
     },
@@ -102,46 +104,30 @@ export async function createProductAction(formData: FormData) {
 export async function updateProductAction(id: string, formData: FormData) {
   await requireAdmin();
 
-  const product = parseProductForm(formData);
+  const data = parseProductForm(formData);
+  const images = parseImages(formData);
 
   await prisma.product.update({
-    where: {
-      id,
-    },
-    data: product.data,
+    where: { id },
+    data,
   });
 
-  if (product.image.url) {
-    const existingImage = await prisma.productImage.findFirst({
-      where: {
-        productId: id,
-      },
-      orderBy: {
-        sortOrder: "asc",
-      },
-    });
+  // Delete all existing images and replace with current set.
+  // This handles adds, removals, reorders, and alt text edits cleanly.
+  await prisma.productImage.deleteMany({
+    where: { productId: id },
+  });
 
-    if (existingImage) {
-      await prisma.productImage.update({
-        where: {
-          id: existingImage.id,
-        },
-        data: {
-          url: product.image.url,
-          publicId: product.image.url,
-          altText: product.image.altText,
-        },
-      });
-    } else {
-      await prisma.productImage.create({
-        data: {
-          productId: id,
-          url: product.image.url,
-          publicId: product.image.url,
-          altText: product.image.altText,
-        },
-      });
-    }
+  if (images.length > 0) {
+    await prisma.productImage.createMany({
+      data: images.map((img) => ({
+        productId: id,
+        url: img.url,
+        publicId: img.publicId,
+        altText: img.altText || null,
+        sortOrder: img.sortOrder,
+      })),
+    });
   }
 
   revalidatePath("/admin");
@@ -153,9 +139,7 @@ export async function deleteProductAction(id: string) {
   await requireAdmin();
 
   await prisma.product.delete({
-    where: {
-      id,
-    },
+    where: { id },
   });
 
   revalidatePath("/admin");
@@ -170,12 +154,8 @@ export async function toggleProductPublishedAction(
   await requireAdmin();
 
   await prisma.product.update({
-    where: {
-      id,
-    },
-    data: {
-      isPublished,
-    },
+    where: { id },
+    data: { isPublished },
   });
 
   revalidatePath("/admin/products");

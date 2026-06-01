@@ -1,12 +1,11 @@
-import Image from "next/image";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { FadeIn } from "@/components/store/motion";
-import { TextilePlaceholder } from "@/components/store/textile-placeholder";
 import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { getPublishedProductBySlug } from "@/server/queries/product.queries";
+import { ProductGallery } from "@/components/store/product-gallery";
 
 type ProductPageProps = {
   params: Promise<{
@@ -43,26 +42,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
     notFound();
   }
 
-  const image = product.images[0];
+  /* const image = product.images[0]; */
 
   return (
     <main className="bg-background">
       <section className="mx-auto grid w-full max-w-7xl gap-10 px-5 py-10 sm:px-8 lg:grid-cols-[1.05fr_.95fr] lg:px-12 lg:py-14">
         <FadeIn>
-          <div className="relative aspect-[4/5] overflow-hidden rounded-lg bg-muted">
-            {image ? (
-              <Image
-                alt={image.altText ?? product.name}
-                className="object-cover"
-                fill
-                priority
-                sizes="(min-width: 1024px) 50vw, 100vw"
-                src={image.url}
-              />
-            ) : (
-              <TextilePlaceholder />
-            )}
-          </div>
+          <ProductGallery images={product.images} productName={product.name} />
         </FadeIn>
         <div className="flex flex-col justify-center">
           <FadeIn delay={0.08}>
@@ -87,7 +73,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
               {product.color ? <p>Color: {product.color}</p> : null}
               {product.fabric ? <p>Fabric: {product.fabric}</p> : null}
               {product.occasion ? <p>Occasion: {product.occasion}</p> : null}
-              <p>Blouse: {product.blouseIncluded ? "Included" : "Not included"}</p>
+              <p>
+                Blouse: {product.blouseIncluded ? "Included" : "Not included"}
+              </p>
             </div>
           </FadeIn>
           <FadeIn delay={0.24}>

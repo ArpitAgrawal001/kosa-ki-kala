@@ -19,8 +19,6 @@ export const productSchema = z.object({
   seoTitle: z.string().optional(),
   seoDescription: z.string().optional(),
   categoryId: z.string().optional(),
-  imageUrl: z.string().url().optional().or(z.literal("")),
-  imageAltText: z.string().optional(),
 });
 
 export type ProductFormInput = z.infer<typeof productSchema>;
