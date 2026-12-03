@@ -130,7 +130,14 @@ npm run build
 - Cart payload validation and transactional stock reservation prevent overselling
 - Manual browser checkout verified through order confirmation
 
-### Phase 7 — Razorpay Integration 🔜
+### Phase 7 — Razorpay Integration ✅
+
+- Checkout creates a server-priced Razorpay order and opens Razorpay Checkout
+- Payment signatures are verified server-side before the cart is cleared
+- Captured-payment webhooks are authenticated and cross-checked with Razorpay
+- Payment confirmation is idempotent and stock is decremented only after verified payment
+- Order confirmation reflects the actual payment state
+- Local payment testing requires Razorpay test-mode keys in `.env`; never use live keys for local testing
 
 ### Phase 8 — Order Management 🔜
 
@@ -149,4 +156,4 @@ The image uploader uses signed browser uploads. The signing endpoint only issues
 
 ## Current Stage
 
-The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, and Phase 6 cart/checkout. Next is Razorpay, order operations, SEO/performance, and deployment. Production launch is not complete yet.
+The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, Phase 6 cart/checkout, and Phase 7 Razorpay integration. Next are order operations, SEO/performance, and deployment. Production launch is not complete yet; live payment credentials, webhook configuration, deployment, and a production smoke test remain before launch.

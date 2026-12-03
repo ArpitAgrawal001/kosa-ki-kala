@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Clock3 } from "lucide-react";
 import type { Metadata } from "next";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -66,13 +66,18 @@ export default async function OrderConfirmationPage({
     <main className="mx-auto w-full max-w-2xl px-5 py-16 sm:px-8">
       {/* Success header */}
       <div className="flex flex-col items-center text-center">
-        <CheckCircle2 className="h-16 w-16 text-primary" />
+        {order.paymentStatus === "PAID" ? (
+          <CheckCircle2 className="h-16 w-16 text-primary" />
+        ) : (
+          <Clock3 className="h-16 w-16 text-muted-foreground" />
+        )}
         <h1 className="mt-6 font-heading text-5xl text-foreground">
-          Order Placed!
+          {order.paymentStatus === "PAID" ? "Order Confirmed" : "Payment Pending"}
         </h1>
         <p className="mt-3 text-muted-foreground">
-          Thank you, {order.customerName}. We have received your order and will
-          confirm it shortly.
+          {order.paymentStatus === "PAID"
+            ? `Thank you, ${order.customerName}. Your payment is confirmed and your order is being prepared.`
+            : `Thank you, ${order.customerName}. Your order is recorded, but payment is not confirmed yet.`}
         </p>
         <div className="mt-4 rounded-md border border-border bg-card px-5 py-3 text-sm">
           Order number:{" "}
@@ -103,7 +108,7 @@ export default async function OrderConfirmationPage({
         </ul>
         <div className="mt-4 border-t border-border pt-4 text-sm">
           <div className="flex justify-between font-medium text-foreground">
-            <span>Total Paid</span>
+            <span>{order.paymentStatus === "PAID" ? "Total Paid" : "Order Total"}</span>
             <span>{formatPrice(order.totalAmount)}</span>
           </div>
         </div>

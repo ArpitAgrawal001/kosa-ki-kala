@@ -10,6 +10,45 @@ import { formatPrice } from "@/lib/format";
 import { useCartStore, cartTotal } from "@/store/cart-store";
 import { createOrderAction } from "@/server/actions/order.actions";
 
+type RazorpayResult = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill: { name: string; email: string; contact: string };
+  theme: { color: string };
+  handler: (response: RazorpayResult) => void;
+  modal: { ondismiss: () => void };
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => {
+      open: () => void;
+      on: (event: string, handler: (response: unknown) => void) => void;
+    };
+  }
+}
+
+function loadRazorpay() {
+  return new Promise<boolean>((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function CheckoutPage() {
   const router = useRouter();
   const items = useCartStore((s) => s.items);
@@ -57,16 +96,75 @@ export default function CheckoutPage() {
     try {
       const result = await createOrderAction(input, items);
 
-      if (result.error) {
-        setError(result.error);
+      if (!result.success) {
+        setError(result.error ?? "Could not create your order. Please try again.");
         setLoading(false);
         return;
       }
 
-      clearCart();
-      router.push(
-        `/order-confirmation?orderId=${result.orderId}&orderNumber=${result.orderNumber}`,
-      );
+      const key = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!key || !(await loadRazorpay()) || !window.Razorpay) {
+        setError("Secure checkout could not be loaded. Please try again.");
+        setLoading(false);
+        return;
+      }
+
+      const checkout = new window.Razorpay({
+        key,
+        amount: result.amount,
+        currency: result.currency,
+        name: "Kosa Ki Kala",
+        description: `Order ${result.orderNumber}`,
+        order_id: result.razorpayOrderId,
+        prefill: {
+          name: input.customerName,
+          email: input.customerEmail,
+          contact: input.customerPhone,
+        },
+        theme: { color: "#76231f" },
+        modal: {
+          ondismiss: () => setLoading(false),
+        },
+        handler: async (response) => {
+          try {
+            const verification = await fetch("/api/razorpay/verify-payment", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderId: result.orderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            const verified = await verification.json();
+            if (!verification.ok || !verified.success) {
+              setError(
+                verified.error ??
+                  "We could not verify your payment. Please contact us before trying again.",
+              );
+              setLoading(false);
+              return;
+            }
+
+            clearCart();
+            router.push(
+              `/order-confirmation?orderId=${result.orderId}&orderNumber=${result.orderNumber}`,
+            );
+          } catch {
+            setError(
+              "Payment may have completed, but verification is delayed. Please contact us with your order number.",
+            );
+            setLoading(false);
+          }
+        },
+      });
+
+      checkout.on("payment.failed", () => {
+        setError("Payment was not completed. Your cart is still saved; please try again.");
+        setLoading(false);
+      });
+      checkout.open();
     } catch {
       setError("Something went wrong. Please try again.");
       setLoading(false);
@@ -188,7 +286,7 @@ export default function CheckoutPage() {
           )}
 
           <Button className="w-full" disabled={loading} size="lg" type="submit">
-            {loading ? "Placing Order…" : "Place Order"}
+            {loading ? "Opening secure checkout…" : "Continue to payment"}
           </Button>
         </form>
 

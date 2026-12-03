@@ -1,6 +1,3 @@
-export function POST() {
-  return Response.json(
-    { message: "Razorpay order creation will be configured in the payment phase." },
-    { status: 501 },
-  );
+export async function POST() {
+  return Response.json({ error: "Create payment orders through checkout." }, { status: 405 });
 }

@@ -1,8 +1,8 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { getRazorpay } from "@/lib/razorpay";
 import { prisma } from "@/lib/prisma";
 import { checkoutSchema } from "@/schemas/checkout.schema";
 import { getProductsByIds } from "@/server/queries/product.queries";
@@ -89,72 +89,59 @@ export async function createOrderAction(
     return sum + dbProduct.price * cartItem.quantity;
   }, 0);
 
-  // Reserve stock and create the order atomically to prevent overselling.
-  let order;
+  const order = await prisma.order.create({
+    data: {
+      orderNumber: generateOrderNumber(),
+      customerName: parsed.data.customerName,
+      customerEmail: parsed.data.customerEmail,
+      customerPhone: parsed.data.customerPhone,
+      addressLine1: parsed.data.addressLine1,
+      addressLine2: parsed.data.addressLine2 || null,
+      city: parsed.data.city,
+      state: parsed.data.state,
+      postalCode: parsed.data.postalCode,
+      totalAmount,
+      paymentStatus: "PENDING",
+      orderStatus: "PLACED",
+      items: {
+        create: cartItems.map((cartItem) => {
+          const dbProduct = dbProducts.find(
+            (product) => product.id === cartItem.productId,
+          )!;
+          return {
+            productId: dbProduct.id,
+            productName: dbProduct.name,
+            productSlug: dbProduct.slug,
+            imageUrl: dbProduct.images[0]?.url ?? null,
+            quantity: cartItem.quantity,
+            priceAtPurchase: dbProduct.price,
+          };
+        }),
+      },
+    },
+  });
+
   try {
-    order = await prisma.$transaction(async (transaction) => {
-      for (const cartItem of cartItems) {
-        const reservation = await transaction.product.updateMany({
-          where: {
-            id: cartItem.productId,
-            isPublished: true,
-            stockQuantity: { gte: cartItem.quantity },
-          },
-          data: {
-            stockQuantity: { decrement: cartItem.quantity },
-          },
-        });
-
-        if (reservation.count !== 1) {
-          throw new Error("STOCK_CHANGED");
-        }
-      }
-
-      return transaction.order.create({
-        data: {
-          orderNumber: generateOrderNumber(),
-          customerName: parsed.data.customerName,
-          customerEmail: parsed.data.customerEmail,
-          customerPhone: parsed.data.customerPhone,
-          addressLine1: parsed.data.addressLine1,
-          addressLine2: parsed.data.addressLine2 || null,
-          city: parsed.data.city,
-          state: parsed.data.state,
-          postalCode: parsed.data.postalCode,
-          totalAmount,
-          paymentStatus: "PENDING",
-          orderStatus: "PLACED",
-          items: {
-            create: cartItems.map((cartItem) => {
-              const dbProduct = dbProducts.find(
-                (product) => product.id === cartItem.productId,
-              )!;
-              return {
-                productId: dbProduct.id,
-                productName: dbProduct.name,
-                productSlug: dbProduct.slug,
-                imageUrl: dbProduct.images[0]?.url ?? null,
-                quantity: cartItem.quantity,
-                priceAtPurchase: dbProduct.price,
-              };
-            }),
-          },
-        },
-      });
+    const razorpayOrder = await getRazorpay().orders.create({
+      amount: totalAmount * 100,
+      currency: "INR",
+      receipt: order.orderNumber,
+      notes: { appOrderId: order.id },
     });
-  } catch (error) {
-    if (error instanceof Error && error.message === "STOCK_CHANGED") {
-      return {
-        error: "Stock changed while you were checking out. Please review your cart.",
-      };
-    }
-
-    throw error;
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { razorpayOrderId: razorpayOrder.id },
+    });
+    return {
+      success: true,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      razorpayOrderId: razorpayOrder.id,
+      amount: totalAmount * 100,
+      currency: "INR",
+    };
+  } catch {
+    await prisma.order.delete({ where: { id: order.id } });
+    return { error: "Could not start payment. Please try again." };
   }
-
-  revalidatePath("/admin");
-  revalidatePath("/admin/products");
-  revalidatePath("/admin/orders");
-
-  return { success: true, orderId: order.id, orderNumber: order.orderNumber };
 }
