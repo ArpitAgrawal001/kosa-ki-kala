@@ -114,7 +114,7 @@ npm run build
 - Product and collection page metadata
 - Animated section reveals and product card interactions
 
-### Phase 5 — Cloudinary Image Uploads 🟡
+### Phase 5 — Cloudinary Image Uploads ✅
 
 - Multi-image uploader and product gallery components exist
 - Signed upload route restricts signatures to the product upload folder and admin sessions
