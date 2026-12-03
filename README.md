@@ -139,7 +139,13 @@ npm run build
 - Order confirmation reflects the actual payment state
 - Local payment testing requires Razorpay test-mode keys in `.env`; never use live keys for local testing
 
-### Phase 8 — Order Management 🔜
+### Phase 8 — Order Management ✅
+
+- Admin order overview with counts for payment, packing, shipping, and delivery queues
+- Order list with status filtering, payment state, customer, item count, and total
+- Order detail view with item images, delivery details, customer contact, and payment reference
+- Protected fulfillment updates follow the order lifecycle and block fulfillment before payment confirmation
+- Paid-order cancellation is held until refund handling is available, preventing a cancelled-but-unrefunded order state
 
 ### Phase 9 — SEO and Performance 🔜
 
@@ -156,4 +162,4 @@ The image uploader uses signed browser uploads. The signing endpoint only issues
 
 ## Current Stage
 
-The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, Phase 6 cart/checkout, and Phase 7 Razorpay integration. Next are order operations, SEO/performance, and deployment. Production launch is not complete yet; live payment credentials, webhook configuration, deployment, and a production smoke test remain before launch.
+The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, Phase 6 cart/checkout, Phase 7 Razorpay integration, and Phase 8 order management. Next are SEO/performance and deployment. Production launch is not complete yet; Razorpay credentials, webhook configuration, deployment, and a production smoke test remain before launch.

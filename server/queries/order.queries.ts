@@ -1,3 +1,27 @@
-export async function getRecentOrders() {
-  return [];
+import { prisma } from "@/lib/prisma";
+
+export async function getAdminOrders() {
+  return prisma.order.findMany({
+    include: { items: true },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function getAdminOrderById(id: string) {
+  return prisma.order.findUnique({
+    where: { id },
+    include: { items: true },
+  });
+}
+
+export async function getOrderSummary() {
+  const [total, awaitingPayment, toPack, toShip, delivered] = await Promise.all([
+    prisma.order.count(),
+    prisma.order.count({ where: { paymentStatus: "PENDING" } }),
+    prisma.order.count({ where: { orderStatus: "CONFIRMED" } }),
+    prisma.order.count({ where: { orderStatus: "PACKED" } }),
+    prisma.order.count({ where: { orderStatus: "DELIVERED" } }),
+  ]);
+
+  return { total, awaitingPayment, toPack, toShip, delivered };
 }
