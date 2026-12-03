@@ -71,12 +71,23 @@ export function ImageUploader({
     if (!files || files.length === 0) return;
 
     const allowed = ["image/jpeg", "image/png", "image/webp"];
-    const validFiles = Array.from(files).filter((f) =>
-      allowed.includes(f.type),
-    );
+    const selectedFiles = Array.from(files);
+    const invalidFiles = selectedFiles.filter((file) => !allowed.includes(file.type));
 
-    if (validFiles.length === 0) {
+    if (invalidFiles.length > 0) {
       setError("Only JPG, PNG, and WebP images are allowed.");
+      return;
+    }
+
+    const oversizedFile = selectedFiles.find((file) => file.size > 10 * 1024 * 1024);
+
+    if (oversizedFile) {
+      setError("Each image must be 10 MB or smaller.");
+      return;
+    }
+
+    if (images.length + selectedFiles.length > 8) {
+      setError("You can add up to 8 images per saree.");
       return;
     }
 
@@ -84,7 +95,7 @@ export function ImageUploader({
     setUploading(true);
 
     try {
-      const uploaded = await Promise.all(validFiles.map(uploadToCloudinary));
+      const uploaded = await Promise.all(selectedFiles.map(uploadToCloudinary));
       setImages((prev) => [
         ...prev,
         ...uploaded.map((img, i) => ({

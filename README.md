@@ -99,7 +99,7 @@ npm run build
 - Admin sidebar and mobile bottom navigation
 - Dashboard metric cards
 - Product list, create, edit, delete
-- Publish/unpublish toggle
+- Product publish controls in the product form
 - Prisma-backed server actions
 - Zod validation on all product fields
 
@@ -111,17 +111,21 @@ npm run build
 - Premium product cards
 - `/sarees` collection page (database-backed)
 - `/sarees/[slug]` product detail page
-- SEO metadata on all storefront pages
+- Product and collection page metadata
+- Animated section reveals and product card interactions
 
-### Phase 5 — Cloudinary Image Uploads ✅
+### Phase 5 — Cloudinary Image Uploads 🟡
 
-- Signed upload endpoint (API secret stays server-side)
-- Multi-image uploader with drag-to-reorder
-- Alt text support per image
-- Images namespaced under `kosa-ki-kala/products/` in Cloudinary
-- Storefront product gallery with thumbnails and prev/next navigation
+- Multi-image uploader and product gallery components exist
+- Signed upload route restricts signatures to the product upload folder and admin sessions
+- Product form integration saves image URLs, Cloudinary public IDs, alt text, and display order
+- Uploads enforce file type, 10 MB per image, and eight images per saree
+- Server-side product actions validate Cloudinary URLs and image metadata
 
-### Phase 6 — Cart and Checkout 🔜
+### Phase 6 — Cart and Checkout 🟡
+
+- Client-side cart page and persisted cart store are present
+- Product page add-to-cart and checkout flow still need completion
 
 ### Phase 7 — Razorpay Integration 🔜
 
@@ -138,4 +142,8 @@ All `/admin` routes are protected and redirect to `/login` if unauthenticated.
 
 ## Image Uploads
 
-Product images are uploaded directly to Cloudinary from the browser using signed requests. The API secret never leaves the server. All saree images are stored under the `kosa-ki-kala/products/` folder in your Cloudinary account.
+The image uploader uses signed browser uploads. The signing endpoint only issues a signature to an authenticated admin and only for the `kosa-ki-kala/products/` folder. Product edits persist image URLs, public IDs, alt text, and order.
+
+## Current Stage
+
+The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, and Phase 5 image upload integration. Next is completing cart and checkout, followed by payments, order operations, SEO/performance, and deployment. Production launch is not complete yet.

@@ -7,7 +7,17 @@ import { slugify } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { productSchema } from "@/schemas/product.schema";
-import type { UploadedImage } from "@/components/admin/image-uploader";
+
+const productImagesSchema = z
+  .array(
+    z.object({
+      url: z.url().refine((url) => url.startsWith("https://res.cloudinary.com/")),
+      publicId: z.string().min(1),
+      altText: z.string().max(300),
+      sortOrder: z.number().int().min(0),
+    }),
+  )
+  .max(8);
 
 function optionalString(value?: string) {
   return value?.trim() || null;
@@ -18,13 +28,13 @@ function toPaise(value?: number) {
   return Math.round(value * 100);
 }
 
-function parseImages(formData: FormData): UploadedImage[] {
+function parseImages(formData: FormData) {
   try {
     const raw = formData.get("imagesJson");
     if (!raw || typeof raw !== "string") return [];
-    return JSON.parse(raw) as UploadedImage[];
+    return productImagesSchema.parse(JSON.parse(raw));
   } catch {
-    return [];
+    throw new Error("Product images are invalid. Please upload them again.");
   }
 }
 
