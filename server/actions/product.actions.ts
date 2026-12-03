@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 
 import { slugify } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
@@ -117,28 +118,28 @@ export async function updateProductAction(id: string, formData: FormData) {
   const data = parseProductForm(formData);
   const images = parseImages(formData);
 
-  await prisma.product.update({
-    where: { id },
-    data,
-  });
-
-  // Delete all existing images and replace with current set.
-  // This handles adds, removals, reorders, and alt text edits cleanly.
-  await prisma.productImage.deleteMany({
-    where: { productId: id },
-  });
-
-  if (images.length > 0) {
-    await prisma.productImage.createMany({
-      data: images.map((img) => ({
-        productId: id,
-        url: img.url,
-        publicId: img.publicId,
-        altText: img.altText || null,
-        sortOrder: img.sortOrder,
-      })),
+  await prisma.$transaction(async (transaction) => {
+    await transaction.product.update({
+      where: { id },
+      data,
     });
-  }
+
+    await transaction.productImage.deleteMany({
+      where: { productId: id },
+    });
+
+    if (images.length > 0) {
+      await transaction.productImage.createMany({
+        data: images.map((img) => ({
+          productId: id,
+          url: img.url,
+          publicId: img.publicId,
+          altText: img.altText || null,
+          sortOrder: img.sortOrder,
+        })),
+      });
+    }
+  });
 
   revalidatePath("/admin");
   revalidatePath("/admin/products");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useTransition } from "react";
 import type { Category, Product, ProductImage } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
@@ -42,13 +42,32 @@ export function ProductForm({
     }));
 
   const [images, setImages] = useState<UploadedImage[]>(initialImages);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [isSaving, startSave] = useTransition();
   const handleImagesChange = useCallback((updated: UploadedImage[]) => {
     setImages(updated);
   }, []);
 
-  async function handleSubmit(formData: FormData) {
+  function handleSubmit(formData: FormData) {
     formData.append("imagesJson", JSON.stringify(images));
-    await action(formData);
+    setSaveMessage(null);
+
+    startSave(async () => {
+      try {
+        await action(formData);
+        setSaveMessage("Changes saved.");
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("NEXT_REDIRECT")) {
+          throw error;
+        }
+
+        setSaveMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not save this saree. Please try again.",
+        );
+      }
+    });
   }
 
   return (
@@ -282,9 +301,16 @@ export function ProductForm({
       </section>
 
       <div className="sticky bottom-16 z-10 flex justify-end rounded-lg border border-border bg-background/95 p-3 backdrop-blur lg:bottom-4">
-        <Button size="lg" type="submit">
-          {submitLabel}
+        <div className="flex items-center gap-4">
+          {saveMessage ? (
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              {saveMessage}
+            </p>
+          ) : null}
+          <Button disabled={isSaving} size="lg" type="submit">
+            {isSaving ? "Saving..." : submitLabel}
         </Button>
+        </div>
       </div>
     </form>
   );
