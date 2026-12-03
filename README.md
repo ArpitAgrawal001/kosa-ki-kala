@@ -122,10 +122,13 @@ npm run build
 - Uploads enforce file type, 10 MB per image, and eight images per saree
 - Server-side product actions validate Cloudinary URLs and image metadata
 
-### Phase 6 — Cart and Checkout 🟡
+### Phase 6 — Cart and Checkout ✅
 
-- Client-side cart page and persisted cart store are present
-- Product page add-to-cart and checkout flow still need completion
+- Persisted guest cart with add, quantity, and remove controls
+- Checkout form and order confirmation page
+- Server recalculates order totals from current database prices
+- Cart payload validation and transactional stock reservation prevent overselling
+- Manual browser checkout verified through order confirmation
 
 ### Phase 7 — Razorpay Integration 🔜
 
@@ -146,4 +149,4 @@ The image uploader uses signed browser uploads. The signing endpoint only issues
 
 ## Current Stage
 
-The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, and Phase 5 image upload integration. Next is completing cart and checkout, followed by payments, order operations, SEO/performance, and deployment. Production launch is not complete yet.
+The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, and Phase 6 cart/checkout. Next is Razorpay, order operations, SEO/performance, and deployment. Production launch is not complete yet.

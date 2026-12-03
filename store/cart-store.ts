@@ -10,6 +10,7 @@ export type CartItem = {
   imageUrl?: string;
   price: number;
   quantity: number;
+  maxQuantity?: number;
 };
 
 type CartState = {
@@ -34,7 +35,13 @@ export const useCartStore = create<CartState>()(
             return {
               items: state.items.map((i) =>
                 i.productId === item.productId
-                  ? { ...i, quantity: i.quantity + 1 }
+                  ? {
+                      ...i,
+                      quantity: Math.min(
+                        i.quantity + 1,
+                        item.maxQuantity ?? Number.MAX_SAFE_INTEGER,
+                      ),
+                    }
                   : i,
               ),
             };
@@ -55,7 +62,15 @@ export const useCartStore = create<CartState>()(
             quantity <= 0
               ? state.items.filter((i) => i.productId !== productId)
               : state.items.map((i) =>
-                  i.productId === productId ? { ...i, quantity } : i,
+                  i.productId === productId
+                    ? {
+                        ...i,
+                        quantity: Math.min(
+                          quantity,
+                          i.maxQuantity ?? Number.MAX_SAFE_INTEGER,
+                        ),
+                      }
+                    : i,
                 ),
         })),
 

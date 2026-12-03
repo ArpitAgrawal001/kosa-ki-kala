@@ -34,7 +34,7 @@ export function AddToCartButton({
   function handleAddToCart() {
     if (isOutOfStock || isMaxReached) return;
 
-    addItem({ productId, name, slug, price, imageUrl });
+    addItem({ productId, name, slug, price, imageUrl, maxQuantity: stockQuantity });
 
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);

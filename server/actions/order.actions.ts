@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
 import { checkoutSchema } from "@/schemas/checkout.schema";
 import { getProductsByIds } from "@/server/queries/product.queries";
-import type { CartItem } from "@/store/cart-store";
 
 function generateOrderNumber() {
   const timestamp = Date.now().toString(36).toUpperCase();
@@ -18,6 +18,7 @@ type CheckoutInput = {
   customerEmail: string;
   customerPhone: string;
   addressLine1: string;
+  addressLine2?: string;
   city: string;
   state: string;
   postalCode: string;
@@ -25,7 +26,7 @@ type CheckoutInput = {
 
 export async function createOrderAction(
   input: CheckoutInput,
-  cartItems: CartItem[],
+  untrustedCartItems: unknown,
 ) {
   // 1. Validate customer details
   const parsed = checkoutSchema.safeParse(input);
@@ -35,23 +36,37 @@ export async function createOrderAction(
     };
   }
 
-  if (cartItems.length === 0) {
+  const cartItemsSchema = z
+    .array(
+      z.object({
+        productId: z.string().cuid(),
+        quantity: z.number().int().min(1).max(20),
+      }),
+    )
+    .min(1)
+    .max(30);
+  const parsedCart = cartItemsSchema.safeParse(untrustedCartItems);
+
+  if (!parsedCart.success) {
     return { error: "Your cart is empty." };
   }
 
+  const cartItems = parsedCart.data;
+  const productIds = cartItems.map((item) => item.productId);
+  if (new Set(productIds).size !== productIds.length) {
+    return { error: "Your cart contains duplicate items. Please review it." };
+  }
+
   // 2. Fetch fresh product data from DB
-  const productIds = cartItems.map((i) => i.productId);
   const dbProducts = await getProductsByIds(productIds);
 
   // 3. Stock and price validation
   const stockErrors: string[] = [];
-  const priceErrors: string[] = [];
-
   for (const cartItem of cartItems) {
     const dbProduct = dbProducts.find((p) => p.id === cartItem.productId);
 
-    if (!dbProduct) {
-      stockErrors.push(`"${cartItem.name}" is no longer available.`);
+    if (!dbProduct || !dbProduct.isPublished) {
+      stockErrors.push("A saree in your cart is no longer available.");
       continue;
     }
 
@@ -63,19 +78,9 @@ export async function createOrderAction(
       );
     }
 
-    if (dbProduct.price !== cartItem.price) {
-      priceErrors.push(
-        `The price of "${dbProduct.name}" has changed. Please review your cart.`,
-      );
-    }
   }
-
   if (stockErrors.length > 0) {
     return { error: stockErrors[0] };
-  }
-
-  if (priceErrors.length > 0) {
-    return { error: priceErrors[0] };
   }
 
   // 4. Calculate total from DB prices (never trust client-side total)
@@ -84,51 +89,68 @@ export async function createOrderAction(
     return sum + dbProduct.price * cartItem.quantity;
   }, 0);
 
-  // 5. Create order in DB
-  const order = await prisma.order.create({
-    data: {
-      orderNumber: generateOrderNumber(),
-      customerName: parsed.data.customerName,
-      customerEmail: parsed.data.customerEmail,
-      customerPhone: parsed.data.customerPhone,
-      addressLine1: parsed.data.addressLine1,
-      city: parsed.data.city,
-      state: parsed.data.state,
-      postalCode: parsed.data.postalCode,
-      totalAmount,
-      paymentStatus: "PENDING",
-      orderStatus: "PLACED",
-      items: {
-        create: cartItems.map((cartItem) => {
-          const dbProduct = dbProducts.find(
-            (p) => p.id === cartItem.productId,
-          )!;
-          return {
-            productId: cartItem.productId,
-            productName: dbProduct.name,
-            productSlug: dbProduct.slug,
-            imageUrl: dbProduct.images[0]?.url ?? null,
-            quantity: cartItem.quantity,
-            priceAtPurchase: dbProduct.price,
-          };
-        }),
-      },
-    },
-  });
+  // Reserve stock and create the order atomically to prevent overselling.
+  let order;
+  try {
+    order = await prisma.$transaction(async (transaction) => {
+      for (const cartItem of cartItems) {
+        const reservation = await transaction.product.updateMany({
+          where: {
+            id: cartItem.productId,
+            isPublished: true,
+            stockQuantity: { gte: cartItem.quantity },
+          },
+          data: {
+            stockQuantity: { decrement: cartItem.quantity },
+          },
+        });
 
-  // 6. Reduce stock for each item
-  await Promise.all(
-    cartItems.map((cartItem) =>
-      prisma.product.update({
-        where: { id: cartItem.productId },
+        if (reservation.count !== 1) {
+          throw new Error("STOCK_CHANGED");
+        }
+      }
+
+      return transaction.order.create({
         data: {
-          stockQuantity: {
-            decrement: cartItem.quantity,
+          orderNumber: generateOrderNumber(),
+          customerName: parsed.data.customerName,
+          customerEmail: parsed.data.customerEmail,
+          customerPhone: parsed.data.customerPhone,
+          addressLine1: parsed.data.addressLine1,
+          addressLine2: parsed.data.addressLine2 || null,
+          city: parsed.data.city,
+          state: parsed.data.state,
+          postalCode: parsed.data.postalCode,
+          totalAmount,
+          paymentStatus: "PENDING",
+          orderStatus: "PLACED",
+          items: {
+            create: cartItems.map((cartItem) => {
+              const dbProduct = dbProducts.find(
+                (product) => product.id === cartItem.productId,
+              )!;
+              return {
+                productId: dbProduct.id,
+                productName: dbProduct.name,
+                productSlug: dbProduct.slug,
+                imageUrl: dbProduct.images[0]?.url ?? null,
+                quantity: cartItem.quantity,
+                priceAtPurchase: dbProduct.price,
+              };
+            }),
           },
         },
-      }),
-    ),
-  );
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "STOCK_CHANGED") {
+      return {
+        error: "Stock changed while you were checking out. Please review your cart.",
+      };
+    }
+
+    throw error;
+  }
 
   revalidatePath("/admin");
   revalidatePath("/admin/products");
