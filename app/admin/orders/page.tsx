@@ -1,11 +1,15 @@
 import Link from "next/link";
-import { ArrowRight, ShoppingBag } from "lucide-react";
+import { ArrowRight, RefreshCw, ShoppingBag, TriangleAlert } from "lucide-react";
 
 import { AdminHeader } from "@/components/admin/admin-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
-import { getAdminOrders, getOrderSummary } from "@/server/queries/order.queries";
+import {
+  getAdminOrders,
+  getOrderSummary,
+  isDatabaseUnavailable,
+} from "@/server/queries/order.queries";
 
 const statusLabels: Record<string, string> = {
   PLACED: "Awaiting payment",
@@ -32,11 +36,17 @@ type AdminOrdersPageProps = {
 export default async function AdminOrdersPage({
   searchParams,
 }: AdminOrdersPageProps) {
-  const [{ status }, orders, summary] = await Promise.all([
+  const [{ status }, orderData] = await Promise.all([
     searchParams,
-    getAdminOrders(),
-    getOrderSummary(),
+    Promise.all([getAdminOrders(), getOrderSummary()])
+      .then(([orders, summary]) => ({ orders, summary }))
+      .catch((error: unknown) => {
+        if (isDatabaseUnavailable(error)) return null;
+        throw error;
+      }),
   ]);
+  const orders = orderData?.orders ?? [];
+  const summary = orderData?.summary;
   const allowedStatuses = ["ALL", "PLACED", "CONFIRMED", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"];
   const filter = allowedStatuses.includes(status ?? "ALL") ? status ?? "ALL" : "ALL";
   const visibleOrders = filter === "ALL"
@@ -52,11 +62,11 @@ export default async function AdminOrdersPage({
       <main className="space-y-6 px-5 py-6 sm:px-8">
         <section aria-label="Order overview" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {[
-            ["All orders", summary.total],
-            ["Awaiting payment", summary.awaitingPayment],
-            ["To pack", summary.toPack],
-            ["To ship", summary.toShip],
-            ["Delivered", summary.delivered],
+            ["All orders", summary?.total ?? "—"],
+            ["Awaiting payment", summary?.awaitingPayment ?? "—"],
+            ["To pack", summary?.toPack ?? "—"],
+            ["To ship", summary?.toShip ?? "—"],
+            ["Delivered", summary?.delivered ?? "—"],
           ].map(([label, value]) => (
             <div className="border-l-2 border-primary/40 pl-3 py-1" key={label}>
               <p className="text-xs text-muted-foreground">{label}</p>
@@ -88,7 +98,17 @@ export default async function AdminOrdersPage({
           </form>
         </div>
 
-        {visibleOrders.length === 0 ? (
+        {!orderData ? (
+          <div className="flex flex-col gap-3 border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center sm:justify-between" role="alert">
+            <p className="flex items-start gap-2 text-sm">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>Orders are temporarily unavailable because the database cannot be reached. Check your internet connection and Neon status, then retry.</span>
+            </p>
+            <Link className={buttonVariants({ variant: "outline" })} href="/admin/orders">
+              <RefreshCw aria-hidden="true" className="mr-2 size-4" /> Retry
+            </Link>
+          </div>
+        ) : visibleOrders.length === 0 ? (
           <EmptyState
             description={orders.length === 0 ? "Customer orders will appear here after checkout." : "There are no orders in this status."}
             title={orders.length === 0 ? "No orders yet" : "No matching orders"}
@@ -109,7 +129,7 @@ export default async function AdminOrdersPage({
                     </span>
                   </div>
                   <p className="mt-1 truncate text-sm text-muted-foreground">
-                    {order.customerName} · {order.items.length} {order.items.length === 1 ? "item" : "items"} · {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    {order.customerName} · {order.items.reduce((sum, item) => sum + item.quantity, 0)} {order.items.reduce((sum, item) => sum + item.quantity, 0) === 1 ? "item" : "items"} · {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
                   </p>
                 </div>
                 <div className="flex items-center justify-between gap-4 sm:block sm:text-right">

@@ -185,7 +185,7 @@ export function ProductForm({
 
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="stockQuantity">
-              How many pieces are available?
+              Sellable pieces available now
             </label>
             <Input
               defaultValue={product?.stockQuantity ?? 0}
@@ -239,8 +239,8 @@ export function ProductForm({
       <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-heading text-3xl text-foreground">Images</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Upload multiple images. Drag to reorder — the first image is the
-          primary photo.
+          Upload images if available. Sarees without photos use a placeholder on
+          the website. Drag to reorder — the first uploaded image is primary.
         </p>
         <div className="mt-5">
           <ImageUploader

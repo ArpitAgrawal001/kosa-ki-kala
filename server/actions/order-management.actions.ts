@@ -6,6 +6,10 @@ import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getRazorpay } from "@/lib/razorpay";
+import { releaseOrderReservation } from "@/server/services/order.service";
+import { verifyPaymentWithProvider } from "@/server/services/payment.service";
+import { canTransitionOrder } from "@/lib/order-state";
 
 const statusSchema = z.enum([
   "PACKED",
@@ -13,15 +17,6 @@ const statusSchema = z.enum([
   "DELIVERED",
   "CANCELLED",
 ]);
-
-const transitions = {
-  PLACED: ["CANCELLED"],
-  CONFIRMED: ["PACKED", "CANCELLED"],
-  PACKED: ["SHIPPED", "CANCELLED"],
-  SHIPPED: ["DELIVERED"],
-  DELIVERED: [],
-  CANCELLED: [],
-} as const;
 
 export async function updateOrderStatusAction(formData: FormData) {
   await requireAdmin();
@@ -36,10 +31,49 @@ export async function updateOrderStatusAction(formData: FormData) {
   });
   if (!order) return;
 
-  const allowed = transitions[order.orderStatus] as readonly string[];
-  if (!allowed.includes(nextStatus.data)) return;
-  if (nextStatus.data !== "CANCELLED" && order.paymentStatus !== "PAID") return;
-  if (nextStatus.data === "CANCELLED" && order.paymentStatus === "PAID") return;
+  if (!canTransitionOrder(order.orderStatus, nextStatus.data, order.paymentStatus)) return;
+
+  if (nextStatus.data === "CANCELLED" && order.paymentStatus === "PENDING") {
+    const reservation = await prisma.order.findUnique({
+      where: { id: orderId.data },
+      select: { checkoutAttemptId: true, stockReserved: true },
+    });
+    if (reservation?.stockReserved && reservation.checkoutAttemptId) {
+      const paymentOrder = await prisma.order.findUnique({
+        where: { id: orderId.data },
+        select: { razorpayOrderId: true },
+      });
+      if (paymentOrder?.razorpayOrderId) {
+        try {
+          const payments = await getRazorpay().orders.fetchPayments(paymentOrder.razorpayOrderId);
+          const captured = payments.items.find((payment) => payment.status === "captured");
+          if (captured) {
+            await verifyPaymentWithProvider(orderId.data, captured.id);
+            return;
+          }
+          if (payments.items.some((payment) => payment.status === "created" || payment.status === "authorized")) return;
+        } catch {
+          return;
+        }
+      }
+      const released = await releaseOrderReservation(orderId.data, reservation.checkoutAttemptId);
+      if (!released) return;
+    } else {
+      const cancelled = await prisma.order.updateMany({
+        where: { id: orderId.data, orderStatus: order.orderStatus, paymentStatus: "PENDING" },
+        data: { orderStatus: "CANCELLED", paymentStatus: "FAILED" },
+      });
+      if (cancelled.count !== 1) return;
+      revalidatePath("/admin");
+      revalidatePath("/admin/orders");
+      revalidatePath(`/admin/orders/${orderId.data}`);
+      redirect(`/admin/orders/${orderId.data}?updated=1`);
+    }
+    revalidatePath("/admin");
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/orders/${orderId.data}`);
+    redirect(`/admin/orders/${orderId.data}?updated=1`);
+  }
 
   const updated = await prisma.order.updateMany({
     where: { id: orderId.data, orderStatus: order.orderStatus },

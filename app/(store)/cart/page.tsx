@@ -2,19 +2,75 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Minus, Plus, Trash2, ShoppingBag } from "lucide-react";
+import { Minus, Plus, RefreshCw, Trash2, ShoppingBag } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
-import { useCartStore, cartTotal, cartCount } from "@/store/cart-store";
+import { useEffect, useState } from "react";
+
+import { getCartQuoteAction } from "@/server/actions/cart.actions";
+import { useCartStore, cartCount, cartTotal } from "@/store/cart-store";
 
 export default function CartPage() {
   const items = useCartStore((s) => s.items);
   const removeItem = useCartStore((s) => s.removeItem);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
+  const syncCatalogDetails = useCartStore((s) => s.syncCatalogDetails);
+  const [quoteState, setQuoteState] = useState<{
+    cartKey: string;
+    result: Awaited<ReturnType<typeof getCartQuoteAction>>;
+  } | null>(null);
+  const [quoteRetry, setQuoteRetry] = useState(0);
 
-  const total = cartTotal(items);
   const count = cartCount(items);
+  const cartKey = items.map((item) => `${item.productId}:${item.quantity}`).join("|");
+  const quote = quoteState?.cartKey === cartKey ? quoteState.result : null;
+
+  useEffect(() => {
+    let active = true;
+    const quoteInput = cartKey
+      ? cartKey.split("|").map((entry) => {
+          const [productId, quantity] = entry.split(":");
+          return { productId, quantity: Number(quantity) };
+        })
+      : [];
+    getCartQuoteAction({
+      items: quoteInput,
+      attemptId: window.sessionStorage.getItem("kosa-checkout-attempt-id") ?? undefined,
+    })
+      .then((result) => {
+        if (!active) return;
+        setQuoteState({ cartKey, result });
+        if (result.success) {
+          syncCatalogDetails(result.items.filter((item) => "price" in item && item.name && item.slug).map((item) => ({
+            productId: item.productId,
+            name: item.name!,
+            slug: item.slug!,
+            price: item.price!,
+            imageUrl: item.imageUrl,
+            stockQuantity: item.stockQuantity!,
+          })));
+        }
+      })
+      .catch(() => {
+        if (active) setQuoteState({
+          cartKey,
+          result: {
+            success: false,
+            error: "We couldn't verify the latest price. Check your connection and retry before checkout.",
+          },
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [cartKey, quoteRetry, syncCatalogDetails]);
+
+  const quotedItems = quote?.success ? quote.items : [];
+  const quoteIssues = quotedItems.filter((item) => item.issue);
+  const total = quote?.success ? quote.totalAmount : cartTotal(items);
+  const canCheckout = quote?.success === true && quoteIssues.length === 0;
+  const quoteError = quote && !quote.success ? quote.error : null;
 
   if (items.length === 0) {
     return (
@@ -118,6 +174,11 @@ export default function CartPage() {
                     {formatPrice(item.price * item.quantity)}
                   </p>
                 </div>
+                {quotedItems.find((quoted) => quoted.productId === item.productId)?.issue ? (
+                  <p className="mt-2 text-sm text-destructive">
+                    {quotedItems.find((quoted) => quoted.productId === item.productId)?.issue}
+                  </p>
+                ) : null}
               </div>
             </li>
           ))}
@@ -146,16 +207,49 @@ export default function CartPage() {
               <span>{formatPrice(total)}</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Shipping calculated at checkout
+              Complimentary shipping
             </p>
+            {!quote?.success && !quoteError ? (
+              <p className="mt-2 text-xs text-muted-foreground" role="status">
+                Checking current prices…
+              </p>
+            ) : null}
           </div>
 
-          <Link
-            className={buttonVariants({ size: "lg", className: "mt-5 w-full" })}
-            href="/checkout"
-          >
-            Proceed to Checkout
-          </Link>
+          {quoteError ? (
+            <div className="mt-4 flex items-start justify-between gap-3 border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">
+              <span>{quoteError}</span>
+              <button
+                aria-label="Retry price check"
+                className="shrink-0 underline underline-offset-2"
+                onClick={() => {
+                  setQuoteState(null);
+                  setQuoteRetry((current) => current + 1);
+                }}
+                type="button"
+              >
+                <RefreshCw aria-hidden="true" className="mr-1 inline size-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : null}
+
+          {canCheckout ? (
+            <Link
+              className={buttonVariants({ size: "lg", className: "mt-5 w-full" })}
+              href="/checkout"
+            >
+              Proceed to Checkout
+            </Link>
+          ) : (
+            <button
+              className={buttonVariants({ size: "lg", className: "mt-5 w-full" })}
+              disabled
+              type="button"
+            >
+              {quoteError ? "Price check needed" : quote?.success ? "Review cart items" : "Checking prices…"}
+            </button>
+          )}
 
           <Link
             className={buttonVariants({

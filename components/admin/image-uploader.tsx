@@ -218,14 +218,16 @@ export function ImageUploader({
                   </span>
                 )}
                 <Input
+                  aria-label={`Optional image description for ${index === 0 ? "primary photo" : `image ${index + 1}`}`}
                   className="h-8 text-xs"
                   onChange={(e) => updateAltText(index, e.target.value)}
-                  placeholder="Describe this image (e.g. Maroon Kosa silk saree)"
+                  placeholder="Image description (optional)"
                   value={img.altText}
                 />
               </div>
 
               <Button
+                aria-label={`Remove image ${index + 1}`}
                 className="shrink-0"
                 onClick={() => removeImage(index)}
                 size="icon"

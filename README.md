@@ -48,6 +48,7 @@ Required environment variables:
 | `RAZORPAY_KEY_ID`                   | Razorpay key ID                           |
 | `RAZORPAY_KEY_SECRET`               | Razorpay key secret                       |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID`       | Razorpay key ID (browser)                 |
+| `CRON_SECRET`                        | Protects the expired-order reconciliation endpoint |
 
 ## Database
 
@@ -69,6 +70,8 @@ npm run db:deploy
 
 ```bash
 npm run lint
+npm test
+npx tsc --noEmit
 npx prisma validate
 npm run build
 ```
@@ -122,32 +125,46 @@ npm run build
 - Uploads enforce file type, 10 MB per image, and eight images per saree
 - Server-side product actions validate Cloudinary URLs and image metadata
 
-### Phase 6 — Cart and Checkout ✅
+### Phase 6 — Cart and Checkout ✅ Core flow verified
 
 - Persisted guest cart with add, quantity, and remove controls
 - Checkout form and order confirmation page
 - Server recalculates order totals from current database prices
-- Cart payload validation and transactional stock reservation prevent overselling
-- Manual browser checkout verified through order confirmation
+- Cart payload validation, live server-priced cart quotes, and stock reservations
+- Buy Now adds the selected saree before opening checkout
+- Shipping is complimentary on all orders and the payable total is shown before payment
+- Reservation migration is applied; Prisma confirms the database schema is up to date
+- Cart price refresh and totals were verified in the browser after migration
 
-### Phase 7 — Razorpay Integration ✅
+### Phase 7 — Razorpay Integration ✅ Test-mode purchase verified
 
 - Checkout creates a server-priced Razorpay order and opens Razorpay Checkout
 - Payment signatures are verified server-side before the cart is cleared
 - Captured-payment webhooks are authenticated and cross-checked with Razorpay
-- Payment confirmation is idempotent and stock is decremented only after verified payment
+- Payment confirmation is idempotent; stock is reserved during checkout and retained after verified payment
 - Order confirmation reflects the actual payment state
+- Webhook and scheduled stale-order reconciliation endpoints are implemented
+- A successful local test-mode netbanking payment was verified after the current fixes
+- Payment failure, dismissal, duplicate webhook, and lost-response recovery remain additional pre-launch checks
 - Local payment testing requires Razorpay test-mode keys in `.env`; never use live keys for local testing
 
-### Phase 8 — Order Management ✅
+### Phase 8 — Order Management ✅ Core fulfillment verified
 
 - Admin order overview with counts for payment, packing, shipping, and delivery queues
 - Order list with status filtering, payment state, customer, item count, and total
 - Order detail view with item images, delivery details, customer contact, and payment reference
 - Protected fulfillment updates follow the order lifecycle and block fulfillment before payment confirmation
 - Paid-order cancellation is held until refund handling is available, preventing a cancelled-but-unrefunded order state
+- Unpaid cancellation releases any active stock reservation; paid orders can proceed through fulfillment statuses
+- Authenticated admin order review and fulfillment flow were verified after the reservation migration
 
-### Phase 9 — SEO and Performance 🔜
+### Pre-launch purchase checks (before accepting live payments)
+
+- Payment failure, dismissal, duplicate webhook delivery, and lost-response recovery should be exercised in Razorpay test mode.
+- Keep custom image descriptions optional; the product name is the alt-text fallback, and products without uploads use the textile placeholder.
+- Publish accurate delivery, cancellation, return/refund, and support policies before accepting live payments.
+
+### Phase 9 — SEO and Performance ⏸️ Not started
 
 ### Phase 10 — Deployment 🔜
 
@@ -162,4 +179,4 @@ The image uploader uses signed browser uploads. The signing endpoint only issues
 
 ## Current Stage
 
-The project has completed the initial foundation, database/auth setup, admin product screens, storefront foundation, Phase 5 image uploads, Phase 6 cart/checkout, Phase 7 Razorpay integration, and Phase 8 order management. Next are SEO/performance and deployment. Production launch is not complete yet; Razorpay credentials, webhook configuration, deployment, and a production smoke test remain before launch.
+The foundation, database/auth setup, admin product screens, storefront, Cloudinary uploads, and core cart/checkout/payment/order-management journey are implemented and manually verified in test mode. Phase 9 has not started. Production launch is not complete; payment-recovery edge cases, production credentials, webhook configuration, deployment, policy pages, and a production smoke test remain before launch.

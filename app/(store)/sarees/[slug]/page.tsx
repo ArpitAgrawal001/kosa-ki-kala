@@ -2,11 +2,11 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { FadeIn } from "@/components/store/motion";
-import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { getPublishedProductBySlug } from "@/server/queries/product.queries";
 import { ProductGallery } from "@/components/store/product-gallery";
 import { AddToCartButton } from "@/components/store/add-to-cart-button";
+import { BuyNowButton } from "@/components/store/buy-now-button";
 
 type ProductPageProps = {
   params: Promise<{
@@ -89,12 +89,14 @@ export default async function ProductPage({ params }: ProductPageProps) {
                 slug={product.slug}
                 stockQuantity={product.stockQuantity}
               />
-              <a
-                className={buttonVariants({ size: "lg", variant: "outline" })}
-                href="/checkout"
-              >
-                Buy Now
-              </a>
+              <BuyNowButton
+                imageUrl={primaryImage?.url}
+                name={product.name}
+                price={product.price}
+                productId={product.id}
+                slug={product.slug}
+                stockQuantity={product.stockQuantity}
+              />
             </div>
           </FadeIn>
         </div>

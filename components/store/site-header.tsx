@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { ShoppingBag } from "lucide-react";
-
-import { buttonVariants } from "@/components/ui/button";
+import { CartIconLink } from "@/components/store/cart-icon-link";
 
 const navItems = [
   { href: "/", label: "Home" },
@@ -34,13 +32,7 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <Link
-          aria-label="Open cart"
-          className={buttonVariants({ size: "icon-lg", variant: "outline" })}
-          href="/cart"
-        >
-          <ShoppingBag aria-hidden="true" />
-        </Link>
+        <CartIconLink />
       </div>
     </header>
   );

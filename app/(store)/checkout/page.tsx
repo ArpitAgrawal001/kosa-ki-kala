@@ -1,14 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPrice } from "@/lib/format";
-import { useCartStore, cartTotal } from "@/store/cart-store";
-import { createOrderAction } from "@/server/actions/order.actions";
+import { useCartStore } from "@/store/cart-store";
+import {
+  createOrderAction,
+  recoverCheckoutAttemptAction,
+  releaseCheckoutReservationAction,
+} from "@/server/actions/order.actions";
+import { getCartQuoteAction } from "@/server/actions/cart.actions";
 
 type RazorpayResult = {
   razorpay_order_id: string;
@@ -38,25 +43,94 @@ declare global {
   }
 }
 
+let razorpayLoader: Promise<boolean> | null = null;
+
 function loadRazorpay() {
-  return new Promise<boolean>((resolve) => {
-    if (window.Razorpay) return resolve(true);
+  if (window.Razorpay) return Promise.resolve(true);
+  if (razorpayLoader) return razorpayLoader;
+  razorpayLoader = new Promise<boolean>((resolve) => {
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
+    script.onerror = () => {
+      script.remove();
+      razorpayLoader = null;
+      resolve(false);
+    };
     document.body.appendChild(script);
   });
+  return razorpayLoader;
+}
+
+async function checkoutFingerprint(input: unknown) {
+  const encoded = new TextEncoder().encode(JSON.stringify(input));
+  const digest = await window.crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
 export default function CheckoutPage() {
   const router = useRouter();
   const items = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clearCart);
-  const total = cartTotal(items);
+  const syncCatalogDetails = useCartStore((s) => s.syncCatalogDetails);
+  const [quoteState, setQuoteState] = useState<{
+    cartKey: string;
+    result: Awaited<ReturnType<typeof getCartQuoteAction>>;
+  } | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cartKey = items.map((item) => `${item.productId}:${item.quantity}`).join("|");
+  const quote = quoteState?.cartKey === cartKey ? quoteState.result : null;
+
+  useEffect(() => {
+    let active = true;
+    const quoteInput = cartKey
+      ? cartKey.split("|").map((entry) => {
+          const [productId, quantity] = entry.split(":");
+          return { productId, quantity: Number(quantity) };
+        })
+      : [];
+    getCartQuoteAction({
+      items: quoteInput,
+      attemptId: window.sessionStorage.getItem("kosa-checkout-attempt-id") ?? undefined,
+    })
+      .then((result) => {
+        if (!active) return;
+        setQuoteState({ cartKey, result });
+        if (result.success) {
+          syncCatalogDetails(result.items.filter((item) => "price" in item && item.name && item.slug).map((item) => ({
+            productId: item.productId,
+            name: item.name!,
+            slug: item.slug!,
+            price: item.price!,
+            imageUrl: item.imageUrl,
+            stockQuantity: item.stockQuantity!,
+          })));
+        }
+      })
+      .catch(() => {
+        if (active) setQuoteState({ cartKey, result: { success: false, error: "Could not refresh cart prices. Please try again." } });
+      });
+    return () => {
+      active = false;
+    };
+  }, [cartKey, syncCatalogDetails]);
+
+  const quoteIssues = quote?.success ? quote.items.filter((item) => item.issue) : [];
+  const canPay = quote?.success === true && quoteIssues.length === 0;
+
+  useEffect(() => {
+    const attemptId = window.sessionStorage.getItem("kosa-checkout-attempt-id");
+    if (!attemptId) return;
+    recoverCheckoutAttemptAction(attemptId).then((recovered) => {
+      if (!recovered.success) return;
+      clearCart();
+      window.sessionStorage.removeItem("kosa-checkout-attempt-id");
+      window.sessionStorage.removeItem("kosa-checkout-fingerprint");
+      router.replace(`/order-confirmation?orderId=${recovered.orderId}&orderNumber=${recovered.orderNumber}`);
+    }).catch(() => undefined);
+  }, [clearCart, router]);
 
   if (items.length === 0) {
     return (
@@ -93,21 +167,104 @@ export default function CheckoutPage() {
       postalCode: data.get("postalCode") as string,
     };
 
+    if (!canPay || !quote?.success) {
+      setError("Please review your cart availability and current prices before paying.");
+      setLoading(false);
+      return;
+    }
+
+    if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
+      setError("Secure checkout is not configured yet. Please try again later.");
+      setLoading(false);
+      return;
+    }
+
+    let fingerprint: string;
     try {
-      const result = await createOrderAction(input, items);
+      fingerprint = await checkoutFingerprint({
+        input,
+        items: items.map(({ productId, quantity }) => ({ productId, quantity })),
+      });
+    } catch {
+      setError("Could not prepare a secure checkout session. Please refresh and try again.");
+      setLoading(false);
+      return;
+    }
+    let attemptId = window.sessionStorage.getItem("kosa-checkout-attempt-id");
+    if (!attemptId || window.sessionStorage.getItem("kosa-checkout-fingerprint") !== fingerprint) {
+      attemptId = window.crypto.randomUUID();
+      window.sessionStorage.setItem("kosa-checkout-attempt-id", attemptId);
+      window.sessionStorage.setItem("kosa-checkout-fingerprint", fingerprint);
+    }
+
+    let createdOrder: { orderId: string; orderNumber: string } | null = null;
+    try {
+      const result = await createOrderAction(input, items, attemptId);
 
       if (!result.success) {
         setError(result.error ?? "Could not create your order. Please try again.");
+        const updatedQuote = await getCartQuoteAction({
+          items: items.map(({ productId, quantity }) => ({ productId, quantity })),
+          attemptId,
+        });
+        setQuoteState({ cartKey, result: updatedQuote });
+        if (updatedQuote.success) {
+          syncCatalogDetails(updatedQuote.items.filter((item) => "price" in item && item.name && item.slug).map((item) => ({
+            productId: item.productId,
+            name: item.name!,
+            slug: item.slug!,
+            price: item.price!,
+            imageUrl: item.imageUrl,
+            stockQuantity: item.stockQuantity!,
+          })));
+        }
+        setLoading(false);
+        return;
+      }
+      createdOrder = { orderId: result.orderId, orderNumber: result.orderNumber };
+
+      if (result.alreadyPaid) {
+        clearCart();
+        window.sessionStorage.removeItem("kosa-checkout-attempt-id");
+        window.sessionStorage.removeItem("kosa-checkout-fingerprint");
+        router.replace(`/order-confirmation?orderId=${result.orderId}&orderNumber=${result.orderNumber}`);
+        return;
+      }
+
+      if (result.amount !== quote.totalAmount) {
+        setError("A saree price changed. We refreshed your cart total; please review it before continuing.");
+        const released = await releaseCheckoutReservationAction({ orderId: result.orderId, attemptId });
+        if (released.success) {
+          window.sessionStorage.removeItem("kosa-checkout-attempt-id");
+          window.sessionStorage.removeItem("kosa-checkout-fingerprint");
+        }
+        const freshQuote = await getCartQuoteAction({
+          items: items.map(({ productId, quantity }) => ({ productId, quantity })),
+          attemptId: released.success ? undefined : attemptId,
+        });
+        setQuoteState({ cartKey, result: freshQuote });
+        if (freshQuote.success) {
+          syncCatalogDetails(freshQuote.items.filter((item) => "price" in item && item.name && item.slug).map((item) => ({
+            productId: item.productId,
+            name: item.name!,
+            slug: item.slug!,
+            price: item.price!,
+            imageUrl: item.imageUrl,
+            stockQuantity: item.stockQuantity!,
+          })));
+        }
         setLoading(false);
         return;
       }
 
       const key = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-      if (!key || !(await loadRazorpay()) || !window.Razorpay) {
+      if (!(await loadRazorpay()) || !window.Razorpay) {
+        await releaseCheckoutReservationAction({ orderId: result.orderId, attemptId });
         setError("Secure checkout could not be loaded. Please try again.");
         setLoading(false);
         return;
       }
+      if (!result.razorpayOrderId) throw new Error("The secure payment order was not created.");
 
       const checkout = new window.Razorpay({
         key,
@@ -139,15 +296,25 @@ export default function CheckoutPage() {
             });
             const verified = await verification.json();
             if (!verification.ok || !verified.success) {
-              setError(
-                verified.error ??
-                  "We could not verify your payment. Please contact us before trying again.",
-              );
+              for (let retry = 0; retry < 5; retry += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 1500));
+                const recovered = await recoverCheckoutAttemptAction(attemptId);
+                if (recovered.success) {
+                  clearCart();
+                  window.sessionStorage.removeItem("kosa-checkout-attempt-id");
+                  window.sessionStorage.removeItem("kosa-checkout-fingerprint");
+                  router.replace(`/order-confirmation?orderId=${recovered.orderId}&orderNumber=${recovered.orderNumber}`);
+                  return;
+                }
+              }
+              setError(verified.error ?? `Payment confirmation is taking longer than usual. Keep order ${result.orderNumber} for reference; your cart is saved.`);
               setLoading(false);
               return;
             }
 
             clearCart();
+            window.sessionStorage.removeItem("kosa-checkout-attempt-id");
+            window.sessionStorage.removeItem("kosa-checkout-fingerprint");
             router.push(
               `/order-confirmation?orderId=${result.orderId}&orderNumber=${result.orderNumber}`,
             );
@@ -166,6 +333,9 @@ export default function CheckoutPage() {
       });
       checkout.open();
     } catch {
+      if (createdOrder) {
+        await releaseCheckoutReservationAction({ orderId: createdOrder.orderId, attemptId }).catch(() => undefined);
+      }
       setError("Something went wrong. Please try again.");
       setLoading(false);
     }
@@ -285,7 +455,7 @@ export default function CheckoutPage() {
             </div>
           )}
 
-          <Button className="w-full" disabled={loading} size="lg" type="submit">
+          <Button className="w-full" disabled={loading || !canPay} size="lg" type="submit">
             {loading ? "Opening secure checkout…" : "Continue to payment"}
           </Button>
         </form>
@@ -305,7 +475,7 @@ export default function CheckoutPage() {
                   {item.name} <span className="text-xs">× {item.quantity}</span>
                 </span>
                 <span className="shrink-0 font-medium text-foreground">
-                  {formatPrice(item.price * item.quantity)}
+                  {quote?.success ? formatPrice(item.price * item.quantity) : "Updating…"}
                 </span>
               </li>
             ))}
@@ -313,11 +483,19 @@ export default function CheckoutPage() {
           <div className="mt-4 border-t border-border pt-4">
             <div className="flex justify-between font-medium text-foreground">
               <span>Total</span>
-              <span>{formatPrice(total)}</span>
+              <span>{quote?.success ? formatPrice(quote.totalAmount) : "Updating…"}</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Shipping calculated after order confirmation
+              Complimentary shipping · final amount payable
             </p>
+            {quoteIssues.map((item) => (
+              <p className="mt-2 text-sm text-destructive" key={item.productId}>
+                {"name" in item && item.name ? `${item.name}: ` : ""}{item.issue}
+              </p>
+            ))}
+            {quote?.success === false ? (
+              <p className="mt-2 text-sm text-destructive">{quote.error}</p>
+            ) : null}
           </div>
         </div>
       </div>

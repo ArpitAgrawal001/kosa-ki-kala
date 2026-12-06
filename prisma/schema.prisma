@@ -73,28 +73,32 @@ model ProductImage {
 }
 
 model Order {
-  id                String        @id @default(cuid())
-  orderNumber       String        @unique
-  customerName      String
-  customerEmail     String
-  customerPhone     String
-  addressLine1      String
-  addressLine2      String?
-  city              String
-  state             String
-  postalCode        String
-  totalAmount       Int
-  paymentStatus     PaymentStatus @default(PENDING)
-  orderStatus       OrderStatus   @default(PLACED)
-  razorpayOrderId   String?
-  razorpayPaymentId String?
-  items             OrderItem[]
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  id                   String        @id @default(cuid())
+  orderNumber          String        @unique
+  customerName         String
+  customerEmail        String
+  customerPhone        String
+  addressLine1         String
+  addressLine2         String?
+  city                 String
+  state                String
+  postalCode           String
+  totalAmount          Int
+  paymentStatus        PaymentStatus @default(PENDING)
+  orderStatus          OrderStatus   @default(PLACED)
+  razorpayOrderId      String?
+  razorpayPaymentId    String?
+  checkoutAttemptId    String?       @unique
+  stockReserved        Boolean       @default(false)
+  reservationExpiresAt DateTime?
+  items                OrderItem[]
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   @@index([orderNumber])
   @@index([paymentStatus])
   @@index([orderStatus])
+  @@index([reservationExpiresAt])
 }
 
 model OrderItem {

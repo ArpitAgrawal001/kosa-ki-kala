@@ -72,12 +72,22 @@ export default async function OrderConfirmationPage({
           <Clock3 className="h-16 w-16 text-muted-foreground" />
         )}
         <h1 className="mt-6 font-heading text-5xl text-foreground">
-          {order.paymentStatus === "PAID" ? "Order Confirmed" : "Payment Pending"}
+          {order.paymentStatus === "PAID"
+            ? "Order Confirmed"
+            : order.paymentStatus === "REFUNDED"
+              ? "Payment Refunded"
+              : order.paymentStatus === "FAILED"
+                ? "Payment Not Completed"
+                : "Payment Pending"}
         </h1>
         <p className="mt-3 text-muted-foreground">
           {order.paymentStatus === "PAID"
             ? `Thank you, ${order.customerName}. Your payment is confirmed and your order is being prepared.`
-            : `Thank you, ${order.customerName}. Your order is recorded, but payment is not confirmed yet.`}
+            : order.paymentStatus === "REFUNDED"
+              ? `The reservation expired before payment confirmation. A refund has been initiated to your original payment method.`
+              : order.paymentStatus === "FAILED"
+                ? `Payment was not completed for this order. Your cart is still available; you can return to checkout to try again.`
+                : `Thank you, ${order.customerName}. We are still confirming payment for this order. Please allow a short time for the status to update.`}
         </p>
         <div className="mt-4 rounded-md border border-border bg-card px-5 py-3 text-sm">
           Order number:{" "}
@@ -111,6 +121,7 @@ export default async function OrderConfirmationPage({
             <span>{order.paymentStatus === "PAID" ? "Total Paid" : "Order Total"}</span>
             <span>{formatPrice(order.totalAmount)}</span>
           </div>
+          <p className="mt-1 text-xs text-muted-foreground">Complimentary shipping</p>
         </div>
       </section>
 

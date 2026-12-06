@@ -6,6 +6,7 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { buttonVariants } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
+import { TextilePlaceholder } from "@/components/store/textile-placeholder";
 import { getAdminProducts } from "@/server/queries/product.queries";
 
 export default async function AdminProductsPage() {
@@ -53,7 +54,9 @@ export default async function AdminProductsPage() {
                           sizes="88px"
                           src={image.url}
                         />
-                      ) : null}
+                      ) : (
+                        <TextilePlaceholder />
+                      )}
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">

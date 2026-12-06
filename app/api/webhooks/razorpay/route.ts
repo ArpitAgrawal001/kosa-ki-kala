@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { verifyPaymentWithProvider } from "@/server/actions/payment.actions";
+import { verifyPaymentWithProvider } from "@/server/services/payment.service";
 import { prisma } from "@/lib/prisma";
+import { getRazorpay } from "@/lib/razorpay";
 
 export async function POST(request: Request) {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
@@ -31,11 +32,19 @@ export async function POST(request: Request) {
   if (event.event === "payment.captured" || event.event === "order.paid") {
     const entity = event.payload?.payment?.entity;
     const orderEntity = event.payload?.order?.entity;
-    const paymentId = entity?.id;
     const razorpayOrderId = entity?.order_id ?? orderEntity?.id;
-    if (paymentId && razorpayOrderId) {
+    if (razorpayOrderId) {
       const order = await prisma.order.findFirst({ where: { razorpayOrderId } });
-      if (order) await verifyPaymentWithProvider(order.id, paymentId);
+      if (order) {
+        const payments = entity?.id
+          ? [{ id: entity.id }]
+          : (await getRazorpay().orders.fetchPayments(razorpayOrderId)).items
+              .filter((payment) => payment.status === "captured")
+              .map((payment) => ({ id: payment.id }));
+        for (const payment of payments) {
+          await verifyPaymentWithProvider(order.id, payment.id);
+        }
+      }
     }
   }
 
